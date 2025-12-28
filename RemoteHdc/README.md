@@ -7,8 +7,8 @@ as a **server-side forward port**.
 
 The device-side app can be:
 
-- `baozi/` (recommended): the AI assistant app that embeds the tunnel client and command panel.
-- `RemoteControl/LocalHdc` (legacy): the earlier standalone tunnel client kept for reference.
+- `baozi/` (recommended): the AI assistant app that embeds the tunnel client and command panel (see `baozi/README.md`).
+- `LocalHdc/` (legacy): the earlier standalone tunnel client kept for reference.
 
 ## Features
 
