@@ -2,8 +2,10 @@
 
 [English](README.en.md) | 中文
 
-RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制** 的研究原型：通过应用侧维护的反向隧道，将 **HDC-over-TCP**
-转发到服务器，从而让服务器像“本地直连设备”一样运行 `hdc` 与 UI 自动化指令。
+RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制 / GUI Agent 执行** 的研究原型：
+客户端（`baozi/` 或 legacy `LocalHdc/`）负责 **生成自动化命令**（随机测试/脚本/GUI Agent/云端模型规划均可），
+并把命令通过控制通道发送到服务端；服务端再通过 **HDC-over-TCP** 执行这些命令，从而对 Harmony 设备上的任意 App 进行操作，
+实现“AI 助手自动完成任务”。
 
 ## 目标 / 优势
 
@@ -16,11 +18,10 @@ RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制** 的研究原
 - 服务器端 `RemoteHdc`：
   - 设备注册后分配一个“每设备稳定”的 `forwardPort`（同一 `deviceId` 重连端口不变，进程存活期间）。
   - 服务器本机可直接 `hdc tconn 127.0.0.1:<forwardPort>` 来操作该设备。
-  - 支持原型 `cmd`/`cmdResult`：设备发指令，服务端用 `hdc shell` 执行并回传结果。
-- 设备端 `baozi/`（推荐）：
-  - 内置隧道客户端（连接 `RemoteHdc`）。
-  - 提供最小可用的“助手/指令”UI（tap/swipe/input/home/back/listApps/startApp）。
-- `LocalHdc/`：早期独立隧道客户端（保留做参考，已标记 legacy）。
+  - 提供“命令执行器”：接收客户端发来的 `cmd` 并用 `hdc shell` 执行，回传 `cmdResult`。
+- 客户端（`baozi/` 推荐，`LocalHdc/` legacy）：
+  - “命令产生器”：随机测试/脚本/GUI Agent/对话式助手把用户意图转成结构化 `cmd`。
+  - 把 `cmd` 发送给服务端执行，并展示 `cmdResult`（成功/失败、stdout/stderr）。
 
 ## 目录结构
 
@@ -30,11 +31,19 @@ RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制** 的研究原
 
 ## 原理概览
 
-1. 设备端应用与服务器建立一条长连接 **control channel**（NDJSON）。
+### A. 设备注册（反向隧道）
+
+1. 客户端应用与服务器建立一条长连接 **control channel**（NDJSON）。
 2. 服务器为该 `deviceId` 分配并监听 `forwardPort`（服务器侧）。
-3. 当服务器上 `hdc` 连接 `forwardPort` 时，服务器通过 control 通知设备建立对应的 **data channel** 回连。
-4. 设备端把 data channel 与本机 HDC TCP 端口（默认 `127.0.0.1:10190`）做字节级双向转发。
-5. 可选：设备端发送 `cmd`，服务端执行 `hdc -t 127.0.0.1:<forwardPort> shell ...`（例如 `uitest uiInput click/swipe/...`）。
+3. 当服务器上 `hdc` 连接 `forwardPort` 时，服务器通过 control 通知客户端建立对应的 **data channel** 回连。
+4. 客户端把 data channel 与设备本机 HDC TCP 端口（默认 `127.0.0.1:10190`）做字节级双向转发。
+
+### B. 命令执行（AI 助手 / GUI Agent）
+
+1. 客户端产生结构化 `cmd`（例如 `tap/swipe/inputText/home/back/listApps/startApp`）。
+2. 客户端把 `cmd` 通过 control channel 发给服务端。
+3. 服务端用 `hdc -t 127.0.0.1:<forwardPort> shell ...` 执行（例如 `uitest uiInput click/swipe/...`、`bm dump -a`、`aa start ...`）。
+4. 服务端回传 `cmdResult`，客户端用于展示与下一步决策（形成闭环）。
 
 详细设计见：
 - `RemoteHdc/docs/design.md`
@@ -79,4 +88,3 @@ RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制** 的研究原
 ## 安全提示
 
 这是研究原型：默认不包含 TLS/鉴权。转发的 HDC 权限很强，建议仅在实验环境使用，或将服务端放在 VPN/内网并补充鉴权后再部署。
-

@@ -2,8 +2,10 @@
 
 English | [中文](README.md)
 
-RemoteControl is a research prototype for **remote-controlling a HarmonyOS NEXT device** from a server by forwarding
-**HDC-over-TCP** through an app-managed reverse tunnel.
+RemoteControl is a research prototype for **HarmonyOS NEXT remote control / GUI Agent execution**:
+the client app (`baozi/` or legacy `LocalHdc/`) **generates automation commands** (random testing, scripts, GUI Agent,
+cloud-planned actions, etc.) and sends them to the server; the server then executes them via **HDC-over-TCP**, enabling an
+“AI assistant” that can automate tasks across apps on the device.
 
 ## Why / Benefits
 
@@ -16,11 +18,10 @@ RemoteControl is a research prototype for **remote-controlling a HarmonyOS NEXT 
 - `RemoteHdc` (server):
   - A stable per-device `forwardPort` (per `deviceId`, stable across reconnects while the server process is running).
   - Server-local `hdc` usage via `127.0.0.1:<forwardPort>`.
-  - Optional prototype `cmd`/`cmdResult`: device sends commands, server runs `hdc shell` and returns results.
-- `baozi/` (device, recommended):
-  - The tunnel client + a minimal assistant/command UI (tap/swipe/input/home/back/listApps/startApp).
-- `LocalHdc/` (legacy):
-  - The earlier standalone tunnel client kept for reference.
+  - A command executor: accepts `cmd` from clients and runs `hdc shell`, then returns `cmdResult`.
+- Client apps (`baozi/` recommended, `LocalHdc/` legacy):
+  - Command generators: convert user intent into structured `cmd` (random testing/scripts/GUI Agent/chat).
+  - Send `cmd` to the server and display `cmdResult` (ok/exitCode/stdout/stderr).
 
 ## Repository Layout
 
@@ -30,11 +31,19 @@ RemoteControl is a research prototype for **remote-controlling a HarmonyOS NEXT 
 
 ## How It Works (High Level)
 
-1. The device app opens a long-lived **control connection** to `RemoteHdc` (NDJSON).
+### A. Device registration (reverse tunnel)
+
+1. The client app opens a long-lived **control connection** to `RemoteHdc` (NDJSON).
 2. `RemoteHdc` assigns a stable per-device `forwardPort` (server-side listener).
-3. When `hdc` connects to the `forwardPort`, `RemoteHdc` requests a matching **data channel** from the device.
-4. The device connects back and proxies bytes between the server data socket and the device’s local HDC TCP port.
-5. Optional prototype RPC: the device can send `cmd` messages and the server executes `hdc -t 127.0.0.1:<forwardPort> shell ...`.
+3. When server-side `hdc` connects to `forwardPort`, `RemoteHdc` requests a matching **data channel** from the client.
+4. The client connects back and proxies bytes between the server data socket and the device’s local HDC TCP port.
+
+### B. Command execution (AI assistant / GUI Agent)
+
+1. The client generates structured `cmd` (e.g. `tap/swipe/inputText/home/back/listApps/startApp`).
+2. The client sends `cmd` over the control channel.
+3. The server executes via `hdc -t 127.0.0.1:<forwardPort> shell ...` (e.g. `uitest uiInput ...`, `bm dump -a`, `aa start ...`).
+4. The server returns `cmdResult` to the client for display and next-step planning (closed loop).
 
 Design details:
 - `RemoteHdc/docs/design.md`
@@ -80,4 +89,3 @@ After the device connects, `RemoteHdc` prints the assigned `forwardPort`. Then:
 
 This is a prototype. It does **not** add TLS/authentication by default and exposes powerful capabilities via forwarded HDC.
 Use in lab environments or put the server behind a VPN / add auth before any real deployment.
-
