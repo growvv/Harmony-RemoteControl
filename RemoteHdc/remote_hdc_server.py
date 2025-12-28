@@ -64,6 +64,8 @@ class ControlSession:
     forward_port: int
     forward_server: asyncio.AbstractServer
     pending: Dict[str, PendingChannel] = field(default_factory=dict)
+    cmd_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    uitest_ready: bool = False
 
     def send(self, obj: dict) -> None:
         self.control_writer.write(json_line(obj))
@@ -89,6 +91,98 @@ class RemoteHdcServer:
         port = self._next_forward_port
         self._next_forward_port += 1
         return port
+
+    def _hdc_serial_for_session(self, session: ControlSession) -> str:
+        # HDC client runs on the server and connects to the server-side forward port.
+        return f"127.0.0.1:{session.forward_port}"
+
+    async def _run_hdc(self, argv: list, timeout_s: float) -> Tuple[int, str, str]:
+        proc = await asyncio.create_subprocess_exec(
+            *argv,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            stdout_b, stderr_b = await asyncio.wait_for(proc.communicate(), timeout=timeout_s)
+        except asyncio.TimeoutError:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            raise
+        stdout = (stdout_b or b"").decode("utf-8", errors="replace")
+        stderr = (stderr_b or b"").decode("utf-8", errors="replace")
+        return proc.returncode or 0, stdout, stderr
+
+    async def _hdc_shell(self, session: ControlSession, cmd: str, timeout_s: float = 15.0) -> Tuple[int, str, str]:
+        serial = self._hdc_serial_for_session(session)
+        argv = ["hdc", "-t", serial, "shell", cmd]
+        return await self._run_hdc(argv, timeout_s=timeout_s)
+
+    async def _ensure_uitest_daemon(self, session: ControlSession) -> None:
+        if session.uitest_ready:
+            return
+        try:
+            code, out, err = await self._hdc_shell(session, "uitest start-daemon singleness", timeout_s=10.0)
+            log(f"[cmd] deviceId={session.device_id} uitest start-daemon exit={code} out={out.strip()} err={err.strip()}")
+            session.uitest_ready = True
+        except Exception as e:
+            log(f"[cmd] deviceId={session.device_id} uitest start-daemon failed err={e!r}")
+            # Keep uitest_ready as False; next command may retry.
+
+    async def _process_cmd(self, session: ControlSession, msg: dict) -> None:
+        cmd_id = str(msg.get("id") or "")
+        action = str(msg.get("action") or "")
+        if not cmd_id:
+            session.send({"type": "cmdResult", "id": "", "ok": False, "exitCode": -1, "stdout": "", "stderr": "missing id"})
+            await session.control_writer.drain()
+            return
+
+        async with session.cmd_lock:
+            try:
+                if action in ("tap", "swipe", "inputText", "keyEvent"):
+                    await self._ensure_uitest_daemon(session)
+
+                if action == "tap":
+                    x = int(msg.get("x"))
+                    y = int(msg.get("y"))
+                    code, out, err = await self._hdc_shell(session, f"uitest uiInput click {x} {y}", timeout_s=10.0)
+                elif action == "swipe":
+                    x1 = int(msg.get("x1"))
+                    y1 = int(msg.get("y1"))
+                    x2 = int(msg.get("x2"))
+                    y2 = int(msg.get("y2"))
+                    speed = int(msg.get("speed") or 1000)
+                    code, out, err = await self._hdc_shell(session, f"uitest uiInput swipe {x1} {y1} {x2} {y2} {speed}", timeout_s=15.0)
+                elif action == "inputText":
+                    x = int(msg.get("x"))
+                    y = int(msg.get("y"))
+                    text = str(msg.get("text") or "")
+                    # Quote text to reduce shell parsing ambiguity.
+                    safe = text.replace("'", "'\\''")
+                    code, out, err = await self._hdc_shell(session, f"uitest uiInput inputText {x} {y} '{safe}'", timeout_s=15.0)
+                elif action == "keyEvent":
+                    key_code = int(msg.get("keyCode"))
+                    code, out, err = await self._hdc_shell(session, f"uitest uiInput keyEvent {key_code}", timeout_s=10.0)
+                elif action == "listApps":
+                    include_system = bool(msg.get("includeSystemApps") or False)
+                    cmd = "bm dump -a" if include_system else "bm dump -a | grep -v 'com.huawei'"
+                    code, out, err = await self._hdc_shell(session, cmd, timeout_s=20.0)
+                elif action == "startApp":
+                    bundle = str(msg.get("bundleName") or "").strip()
+                    ability = str(msg.get("abilityName") or "").strip()
+                    if not bundle or not ability:
+                        raise ValueError("missing bundleName/abilityName")
+                    code, out, err = await self._hdc_shell(session, f"aa start -a {ability} -b {bundle}", timeout_s=20.0)
+                else:
+                    raise ValueError(f"unsupported action: {action}")
+
+                ok = code == 0
+                session.send({"type": "cmdResult", "id": cmd_id, "ok": ok, "exitCode": code, "stdout": out, "stderr": err})
+                await session.control_writer.drain()
+            except Exception as e:
+                session.send({"type": "cmdResult", "id": cmd_id, "ok": False, "exitCode": -1, "stdout": "", "stderr": str(e)})
+                await session.control_writer.drain()
 
     async def _handle_forward_conn(self, device_id: str, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         session = self._sessions_by_device.get(device_id)
@@ -214,6 +308,9 @@ class RemoteHdcServer:
                 if mtype == "ping":
                     session.send({"type": "pong", "t": now_ms()})
                     await writer.drain()
+                elif mtype == "cmd":
+                    # Process asynchronously so the control reader keeps flowing.
+                    asyncio.create_task(self._process_cmd(session, msg))
                 else:
                     session.send({"type": "error", "message": f"unknown type={mtype}"})
                     await writer.drain()

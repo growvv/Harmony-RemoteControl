@@ -8,6 +8,7 @@ as a **server-side forward port**.
 - Per-device server-side `forwardPort` (stable across reconnects while the server process is running).
 - NDJSON control protocol + per-connection data channels.
 - Designed to work with `hdc` unchanged (`hdc tconn 127.0.0.1:<forwardPort>`).
+- Optional prototype command RPC: device can send `cmd` messages and the server executes them via `hdc shell`.
 
 ## Run
 
@@ -34,3 +35,4 @@ See `RemoteControl/RemoteHdc/docs/design.md`.
 
 - Control channel: `hello` → `helloAck` and then `open` messages per incoming connection.
 - Data channel: client connects to `dataPort` and sends a first `channel` JSON line, then the socket becomes a raw byte pipe.
+- Prototype RPC (optional): device sends `cmd`, server replies `cmdResult`.

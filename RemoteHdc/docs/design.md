@@ -40,8 +40,29 @@ Each message is one JSON object per line.
 - `channel` (device → server, first line on data socket)
   - `{type:"channel", token, channelId}`
 - `ping`/`pong` (keepalive)
+- `cmd`/`cmdResult` (optional prototype RPC)
 
 The `token` binds data connections to a control session. The server matches `channelId` to a pending forward connection.
+
+## Command RPC (Prototype)
+
+To validate end-to-end remote control without adding another service port, RemoteHdc optionally accepts UI automation
+commands over the **control channel**:
+
+- `cmd` (device → server)
+  - Example: `{type:"cmd", id:"...", action:"tap", x:300, y:800}`
+- `cmdResult` (server → device)
+  - `{type:"cmdResult", id:"...", ok:true, exitCode:0, stdout:"...", stderr:"..."}`
+
+The server executes these commands by calling `hdc -t 127.0.0.1:<forwardPort> shell ...`, for example:
+
+- `uitest uiInput click x y`
+- `uitest uiInput swipe x1 y1 x2 y2 speed`
+- `uitest uiInput inputText x y 'text'`
+- `bm dump -a`
+- `aa start -a <ability> -b <bundle>`
+
+This is intended for prototyping and can be replaced later by a dedicated API service.
 
 ## Port Allocation / Stability
 
@@ -70,4 +91,3 @@ In real deployments:
 - Put the control/data ports behind a VPN, or add TLS + mutual auth.
 - Add per-device secrets, allowlist device IDs, and rate limits.
 - Treat forwarded HDC as powerful (shell/ability/bundle management).
-
