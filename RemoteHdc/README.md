@@ -3,6 +3,13 @@
 This is a minimal reverse TCP tunnel so a Harmony device can “register” to a server and expose its **local HDC TCP port**
 as a **server-side forward port**.
 
+## Device App
+
+The device-side app can be:
+
+- `baozi/` (recommended): the AI assistant app that embeds the tunnel client and command panel.
+- `RemoteControl/LocalHdc` (legacy): the earlier standalone tunnel client kept for reference.
+
 ## Features
 
 - Per-device server-side `forwardPort` (stable across reconnects while the server process is running).

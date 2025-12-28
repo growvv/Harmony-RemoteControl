@@ -64,6 +64,11 @@ The server executes these commands by calling `hdc -t 127.0.0.1:<forwardPort> sh
 
 This is intended for prototyping and can be replaced later by a dedicated API service.
 
+## Device App
+
+In this workspace, the device-side implementation lives in the `baozi/` app (AI assistant + tunnel). The older
+`RemoteControl/LocalHdc` project is a standalone tunnel client kept as a reference implementation.
+
 ## Port Allocation / Stability
 
 RemoteHdc allocates a **stable forward port per `deviceId`** for the lifetime of the server process.

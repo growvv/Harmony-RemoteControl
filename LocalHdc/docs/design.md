@@ -3,6 +3,8 @@
 LocalHdc is the device-side client for the `RemoteHdc` reverse HDC tunnel. It runs as a normal UIAbility-based app and
 creates outbound TCP connections to the server.
 
+> Note: This project is legacy. The current device-side app is `baozi/`.
+
 ## Goals
 
 - Make a Harmony device “register” itself to a server without inbound connectivity.

@@ -3,6 +3,8 @@
 LocalHdc is a HarmonyOS app that connects **outbound** to `RemoteHdc` and exposes the device’s **local HDC TCP port**
 through a **server-side forward port**. This enables running `hdc` from the server without a nearby PC.
 
+> Note: This project is legacy. The current device-side app is `baozi/` (AI assistant + tunnel client).
+
 ## What It Does
 
 - Maintains a long-lived **control connection** to the server (NDJSON).
