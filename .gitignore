@@ -1,0 +1,19 @@
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Harmony / hvigor / ohpm
+**/oh_modules/
+**/build/
+**/entry/build/
+**/.hvigor/
+**/.ohpm/
+**/.idea/
+
+# Local signing materials / local environment
+**/signing/
+**/local.properties
+**/build-profile.json5
+
