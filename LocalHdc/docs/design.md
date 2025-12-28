@@ -12,8 +12,9 @@ creates outbound TCP connections to the server.
 ## App Components
 
 - `pages/Index.ets`: simple UI for configuring server/ports and viewing logs.
+- `pages/Index.ets` also contains a “Remote Commands” panel that sends prototype `cmd` requests to the server (which then drives the device via HDC).
 - `tunnel/TunnelClient.ets`: owns the **control channel**, handles hello/ack, receives `open` requests, keepalive ping,
-  and auto-reconnect.
+  and auto-reconnect. It also supports sending `cmd` messages and awaiting `cmdResult` responses.
 - `tunnel/TunnelChannel.ets`: per-connection data pipe that bridges bytes between:
   - server data socket, and
   - device local HDC TCP socket (e.g. `127.0.0.1:10190`)
@@ -34,6 +35,13 @@ creates outbound TCP connections to the server.
    - connects to `localHost:localPort` (device local HDC TCP endpoint)
 6. Device proxies bytes both directions until either side closes.
 
+## Remote Command Flow (Prototype)
+
+1. User taps a button in the “Remote Commands” panel (e.g. `HOME`, `tap`, `swipe`, `listApps`).
+2. `TunnelClient` sends a `cmd` message over the control channel.
+3. `RemoteHdc` executes the corresponding `hdc shell` command via the server-side forward port.
+4. The result is returned as `cmdResult` and shown in the app logs.
+
 ## Stability Notes
 
 - If the device OS suspends/kills the app when it goes background, the control socket drops.
@@ -51,4 +59,3 @@ creates outbound TCP connections to the server.
 - Traffic is plaintext TCP by default; treat this as insecure on untrusted networks.
 - The tunnel effectively grants server-side HDC access; you should add transport security and device authentication for any
   non-lab use (TLS + allowlist + per-device secret).
-

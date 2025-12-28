@@ -3,11 +3,31 @@ import hilog from '@ohos.hilog';
 import type { BusinessError } from '@ohos.base';
 
 import { LineAccumulator, arrayBufferToAsciiString } from './BufferUtils';
-import type { ControlInboundMessage, HelloAckMessage, HelloMessage, OpenMessage, PingMessage } from './TunnelProtocol';
+import type {
+  CmdMessage,
+  CmdResultMessage,
+  ControlInboundMessage,
+  HelloAckMessage,
+  HelloMessage,
+  ListAppsCmdMessage,
+  OpenMessage,
+  PingMessage,
+  InputTextCmdMessage,
+  KeyEventCmdMessage,
+  StartAppCmdMessage,
+  SwipeCmdMessage,
+  TapCmdMessage
+} from './TunnelProtocol';
 import { TunnelChannel } from './TunnelChannel';
 
 const DOMAIN = 0x3200;
 const TAG = 'LocalHdcTunnel';
+
+interface PendingCmdEntry {
+  resolve: (r: CmdResultMessage) => void;
+  reject: (e: Error) => void;
+  timer: number;
+}
 
 function sendText(tcp: socket.TCPSocket, text: string): void {
   const opts: socket.TCPSendOptions = { data: text, encoding: 'utf-8' } as socket.TCPSendOptions;
@@ -61,6 +81,8 @@ export class TunnelClient {
   private reconnectAttempt: number = 0;
   private autoReconnect: boolean = true;
   private starting: boolean = false;
+  private cmdSeq: number = 0;
+  private pendingCmds: Map<string, PendingCmdEntry> = new Map();
   private onLog: (line: string) => void;
   private onStatus: (s: TunnelStatus) => void;
 
@@ -183,11 +205,79 @@ export class TunnelClient {
     this.forwardHost = '';
     this.forwardPort = 0;
     this.onStatus(this.status());
+
+    const ids = Array.from(this.pendingCmds.keys());
+    for (let i = 0; i < ids.length; i++) {
+      const id = ids[i];
+      const pending = this.pendingCmds.get(id);
+      if (!pending) {
+        continue;
+      }
+      clearTimeout(pending.timer);
+      pending.reject(new Error(`tunnel stopped: ${reason} (cmdId=${id})`));
+    }
+    this.pendingCmds.clear();
     try {
       tcp.close();
     } catch (_) {
       // ignore
     }
+  }
+
+  async tap(x: number, y: number, timeoutMs: number = 8000): Promise<CmdResultMessage> {
+    const msg: TapCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'tap', x, y };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  async swipe(x1: number, y1: number, x2: number, y2: number, speed: number = 1000, timeoutMs: number = 12000): Promise<CmdResultMessage> {
+    const msg: SwipeCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'swipe', x1, y1, x2, y2, speed };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  async inputText(x: number, y: number, text: string, timeoutMs: number = 12000): Promise<CmdResultMessage> {
+    const msg: InputTextCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'inputText', x, y, text };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  async keyEvent(keyCode: number, timeoutMs: number = 8000): Promise<CmdResultMessage> {
+    const msg: KeyEventCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'keyEvent', keyCode };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  async listApps(includeSystemApps: boolean = false, timeoutMs: number = 20000): Promise<CmdResultMessage> {
+    const msg: ListAppsCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'listApps', includeSystemApps };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  async startApp(bundleName: string, abilityName: string, timeoutMs: number = 15000): Promise<CmdResultMessage> {
+    const msg: StartAppCmdMessage = { type: 'cmd', id: this.nextCmdId(), action: 'startApp', bundleName, abilityName };
+    return this.sendCmd(msg, timeoutMs);
+  }
+
+  private nextCmdId(): string {
+    this.cmdSeq += 1;
+    return `${Date.now()}-${this.cmdSeq}-${Math.floor(Math.random() * 1e9)}`;
+  }
+
+  private async sendCmd(msg: CmdMessage, timeoutMs: number): Promise<CmdResultMessage> {
+    if (!this.tcp || !this.token) {
+      throw new Error('tunnel not connected');
+    }
+    const id = msg.id;
+    if (this.pendingCmds.has(id)) {
+      throw new Error(`duplicate cmd id: ${id}`);
+    }
+
+    return new Promise<CmdResultMessage>((resolve: (r: CmdResultMessage) => void, reject: (e: Error) => void) => {
+      const timer: number = setTimeout(() => {
+        this.pendingCmds.delete(id);
+        reject(new Error(`cmd timeout id=${id} action=${(msg as CmdMessage).action}`));
+      }, timeoutMs);
+
+      const pending: PendingCmdEntry = { resolve, reject, timer };
+      this.pendingCmds.set(id, pending);
+      sendText(this.tcp as socket.TCPSocket, `${JSON.stringify(msg)}\n`);
+    });
   }
 
   private async handleDisconnect(reason: string): Promise<void> {
@@ -243,6 +333,18 @@ export class TunnelClient {
         return;
       }
       if (msg.type === 'pong') {
+        return;
+      }
+      if (msg.type === 'cmdResult') {
+        const r = msg as CmdResultMessage;
+        const pending = this.pendingCmds.get(r.id);
+        if (!pending) {
+          this.onLog(`[tunnel] cmdResult without pending id=${r.id}`);
+          return;
+        }
+        clearTimeout(pending.timer);
+        this.pendingCmds.delete(r.id);
+        pending.resolve(r);
         return;
       }
       hilog.warn(DOMAIN, TAG, 'unknown control msg: %{public}s', line);

@@ -9,6 +9,8 @@ through a **server-side forward port**. This enables running `hdc` from the serv
 - For each incoming server-side `forwardPort` connection, opens a **data connection** back to the server and proxies bytes
   to the device’s local HDC TCP port (default `127.0.0.1:10190`).
 - Includes basic auto-reconnect for the control channel.
+- Includes a small “Remote Commands” panel to send prototype UI actions (tap/swipe/input/listApps/startApp) to the server,
+  which executes them via `hdc shell` (see `hmdriver2` for the canonical command set).
 - Attempts best-effort background survival (may require device/ACL support).
 
 ## Prerequisites (Device)
@@ -49,4 +51,3 @@ Output: `RemoteControl/LocalHdc/entry/build/default/outputs/default/entry-defaul
 ## Design
 
 See `RemoteControl/LocalHdc/docs/design.md`.
-

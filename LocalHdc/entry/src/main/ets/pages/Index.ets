@@ -1,6 +1,7 @@
 import { TunnelClient, TunnelStatus } from '../tunnel/TunnelClient';
 import { BackgroundKeepAlive } from '../tunnel/BackgroundKeepAlive';
 import type common from '@ohos.app.ability.common';
+import type { CmdResultMessage } from '../tunnel/TunnelProtocol';
 
 @Entry
 @Component
@@ -14,6 +15,19 @@ struct Index {
   @State statusText: string = 'disconnected';
   @State forwardText: string = '';
   @State logs: string[] = [];
+
+  @State tapX: string = '300';
+  @State tapY: string = '800';
+  @State swipeX1: string = '450';
+  @State swipeY1: string = '1000';
+  @State swipeX2: string = '450';
+  @State swipeY2: string = '300';
+  @State swipeSpeed: string = '1000';
+  @State inputX: string = '300';
+  @State inputY: string = '800';
+  @State inputText: string = 'hello';
+  @State startBundle: string = 'com.huawei.settings';
+  @State startAbility: string = 'EntryAbility';
 
   private startedOnce: boolean = false;
   private bg: BackgroundKeepAlive = new BackgroundKeepAlive((line: string) => this.pushLog(line));
@@ -37,6 +51,83 @@ struct Index {
       return n;
     }
     return fallback;
+  }
+
+  private async runCmd(name: string, fn: () => Promise<CmdResultMessage>): Promise<void> {
+    try {
+      this.pushLog(`[cmd] ${name} start`);
+      const r = await fn();
+      this.pushLog(`[cmd] ${name} ok=${r.ok} exitCode=${r.exitCode}`);
+      if (r.stdout) {
+        this.pushLog(`[cmd] ${name} stdout: ${r.stdout.trim()}`);
+      }
+      if (r.stderr) {
+        this.pushLog(`[cmd] ${name} stderr: ${r.stderr.trim()}`);
+      }
+    } catch (e) {
+      this.pushLog(`[cmd] ${name} failed: ${String(e)}`);
+    }
+  }
+
+  private async cmdHome(): Promise<void> {
+    await this.runCmd('HOME', async () => {
+      const r = await this.client.keyEvent(1);
+      return r;
+    });
+  }
+
+  private async cmdBack(): Promise<void> {
+    await this.runCmd('BACK', async () => {
+      const r = await this.client.keyEvent(2);
+      return r;
+    });
+  }
+
+  private async cmdTap(): Promise<void> {
+    const x = this.parseIntOr(this.tapX, 300);
+    const y = this.parseIntOr(this.tapY, 800);
+    await this.runCmd(`tap(${x},${y})`, async () => {
+      const r = await this.client.tap(x, y);
+      return r;
+    });
+  }
+
+  private async cmdSwipe(): Promise<void> {
+    const x1 = this.parseIntOr(this.swipeX1, 450);
+    const y1 = this.parseIntOr(this.swipeY1, 1000);
+    const x2 = this.parseIntOr(this.swipeX2, 450);
+    const y2 = this.parseIntOr(this.swipeY2, 300);
+    const speed = this.parseIntOr(this.swipeSpeed, 1000);
+    await this.runCmd(`swipe(${x1},${y1}→${x2},${y2},speed=${speed})`, async () => {
+      const r = await this.client.swipe(x1, y1, x2, y2, speed);
+      return r;
+    });
+  }
+
+  private async cmdInputText(): Promise<void> {
+    const x = this.parseIntOr(this.inputX, 300);
+    const y = this.parseIntOr(this.inputY, 800);
+    const text = this.inputText;
+    await this.runCmd(`inputText(${x},${y},len=${text.length})`, async () => {
+      const r = await this.client.inputText(x, y, text);
+      return r;
+    });
+  }
+
+  private async cmdListApps(): Promise<void> {
+    await this.runCmd('listApps', async () => {
+      const r = await this.client.listApps(false);
+      return r;
+    });
+  }
+
+  private async cmdStartApp(): Promise<void> {
+    const b = this.startBundle.trim();
+    const a = this.startAbility.trim();
+    await this.runCmd(`startApp(${b}/${a})`, async () => {
+      const r = await this.client.startApp(b, a);
+      return r;
+    });
   }
 
   private async startTunnel(): Promise<void> {
@@ -133,6 +224,69 @@ struct Index {
           });
         Button('Clear').margin({ left: 10 }).onClick(() => { this.logs = []; });
       }.margin({ bottom: 10 });
+
+      Text('Remote Commands (via RemoteHdc + hdc/uitest)')
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .margin({ bottom: 6 });
+
+      Row() {
+        Button('HOME').onClick(() => { void this.cmdHome(); });
+        Button('BACK').margin({ left: 10 }).onClick(() => { void this.cmdBack(); });
+        Button('List Apps').margin({ left: 10 }).onClick(() => { void this.cmdListApps(); });
+      }.margin({ bottom: 10 });
+
+      Row() {
+        Text('Tap').width(40).fontSize(12).fontColor(Color.Gray);
+        TextInput({ text: this.tapX, placeholder: 'x' })
+          .width(90)
+          .onChange((v: string) => { this.tapX = v; });
+        TextInput({ text: this.tapY, placeholder: 'y' })
+          .width(90)
+          .margin({ left: 6 })
+          .onChange((v: string) => { this.tapY = v; });
+        Button('Send').margin({ left: 10 }).onClick(() => { void this.cmdTap(); });
+      }.margin({ bottom: 8 });
+
+      Row() {
+        Text('Swipe').width(40).fontSize(12).fontColor(Color.Gray);
+        TextInput({ text: this.swipeX1, placeholder: 'x1' }).width(70).onChange((v: string) => { this.swipeX1 = v; });
+        TextInput({ text: this.swipeY1, placeholder: 'y1' }).width(70).margin({ left: 6 }).onChange((v: string) => { this.swipeY1 = v; });
+        TextInput({ text: this.swipeX2, placeholder: 'x2' }).width(70).margin({ left: 6 }).onChange((v: string) => { this.swipeX2 = v; });
+        TextInput({ text: this.swipeY2, placeholder: 'y2' }).width(70).margin({ left: 6 }).onChange((v: string) => { this.swipeY2 = v; });
+        TextInput({ text: this.swipeSpeed, placeholder: 'speed' }).width(90).margin({ left: 6 }).onChange((v: string) => { this.swipeSpeed = v; });
+        Button('Send').margin({ left: 10 }).onClick(() => { void this.cmdSwipe(); });
+      }.margin({ bottom: 8 });
+
+      Row() {
+        Text('Input').width(40).fontSize(12).fontColor(Color.Gray);
+        TextInput({ text: this.inputX, placeholder: 'x' })
+          .width(70)
+          .onChange((v: string) => { this.inputX = v; });
+        TextInput({ text: this.inputY, placeholder: 'y' })
+          .width(70)
+          .margin({ left: 6 })
+          .onChange((v: string) => { this.inputY = v; });
+        TextInput({ text: this.inputText, placeholder: 'text' })
+          .layoutWeight(1)
+          .margin({ left: 6 })
+          .onChange((v: string) => { this.inputText = v; });
+        Button('Send').margin({ left: 10 }).onClick(() => { void this.cmdInputText(); });
+      }.margin({ bottom: 10 });
+
+      Row() {
+        Text('Start').width(40).fontSize(12).fontColor(Color.Gray);
+        TextInput({ text: this.startBundle, placeholder: 'bundleName' })
+          .layoutWeight(1)
+          .onChange((v: string) => { this.startBundle = v; });
+      }.margin({ bottom: 6 });
+      Row() {
+        Text('Ability').width(40).fontSize(12).fontColor(Color.Gray);
+        TextInput({ text: this.startAbility, placeholder: 'abilityName' })
+          .layoutWeight(1)
+          .onChange((v: string) => { this.startAbility = v; });
+        Button('Send').margin({ left: 10 }).onClick(() => { void this.cmdStartApp(); });
+      }.margin({ bottom: 12 });
 
       Text('Logs:').fontSize(12).fontColor(Color.Gray).margin({ bottom: 4 });
       List() {
