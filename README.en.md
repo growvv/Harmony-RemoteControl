@@ -29,6 +29,10 @@ cloud-planned actions, etc.) and sends them to the server; the server then execu
 - `baozi/`: device-side AI assistant + tunnel client (recommended)
 - `LocalHdc/`: legacy standalone tunnel client (reference)
 
+## Diagram
+
+![RemoteControl architecture diagram](assets/architecture-demo.jpeg)
+
 ## How It Works (High Level)
 
 ### A. Device registration (reverse tunnel)

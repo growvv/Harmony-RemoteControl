@@ -29,6 +29,10 @@ RemoteControl 是一个用于 **HarmonyOS NEXT 设备远程控制 / GUI Agent �
 - `baozi/`：设备端 AI 助手 + 隧道客户端（推荐）
 - `LocalHdc/`：legacy 设备端客户端（参考用）
 
+## 示意图
+
+![RemoteControl 架构示意图](assets/architecture-demo.jpeg)
+
 ## 原理概览
 
 ### A. 设备注册（反向隧道）
